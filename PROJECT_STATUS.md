@@ -19,3 +19,14 @@ Build a small native Android experimental app that can transmit the repeating ta
 - [ ] Build reproducibly and deliver APK.
 
 No app build or device install yet.
+
+## 0.1.0 prototype
+
+Implemented native Android screen, audio routing guards, coded chirp generation and recognition,
+relative signal meters, BLE scan and optional radio target, left/right playback, adaptive
+cadence, haptics, native launcher resources and home-screen pin request. Build workflow and
+standalone DSP test harness included. BLE radio feedback depends on advertisements; GATT RSSI
+polling is a future compatibility improvement. No persistent background microphone capture.
+
+Physical test is still required: independently confirm microphone and Bluetooth routes on Samsung,
+test with a real misplaced earbud and both sides of a pair, then check icon/pin behavior.
