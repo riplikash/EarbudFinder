@@ -14,17 +14,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Signal unit tests
+      - name: Fetch Android SDK platform and build tools
         run: |
-          mkdir -p /tmp/signal
-          javac -d /tmp/signal app/src/main/java/com/riplikash/earbudfinder/Signal.java tests/SignalTest.java
-          java -cp /tmp/signal SignalTest
-      - run: gradle --no-daemon :app:assembleDebug
+          mkdir -p "${RUNNER_TEMP}/earbud-sdk"
+          cd "${RUNNER_TEMP}/earbud-sdk"
+          curl --fail --retry 3 -L -o platform.zip https://dl.google.com/android/repository/platform-35_r02.zip
+          curl --fail --retry 3 -L -o tools.zip https://dl.google.com/android/repository/build-tools_r35_linux.zip
+          unzip -q platform.zip -d platform
+          unzip -q tools.zip -d tools
+          echo "ANDROID_PLATFORM_JAR=$(find "$PWD/platform" -name android.jar -print -quit)" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$(dirname "$(find "$PWD/tools" -name aapt2 -print -quit)")" >> "$GITHUB_ENV"
+      - name: Test and build APK
+        run: bash scripts/build-apk.sh
       - uses: actions/upload-artifact@v4
         with:
           name: EarbudFinder-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/manual/EarbudFinder-0.1.0.apk

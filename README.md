@@ -43,3 +43,12 @@ Works only with an earbud that is powered and either emitting a detectable Bluet
 ## Status
 
 Repository initialized; app code, APK and physical-device testing are not yet complete. See [Project status](PROJECT_STATUS.md).
+
+### Building the prototype
+
+Open the Gradle project in Android Studio (JDK 17 and SDK 35). Alternatively the
+self-contained `scripts/build-apk.sh` compiles resources and Java, runs the signal
+tests and signs a development APK using SDK build-tools 35.0.0 and either
+`ANDROID_HOME` or explicitly supplied `ANDROID_PLATFORM_JAR` and `ANDROID_BUILD_TOOLS`.
+Use the same private development keystore for subsequent installations; CI artifacts
+use ephemeral signing keys unless a persistent signing configuration is provided.

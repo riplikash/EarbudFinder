@@ -30,3 +30,14 @@ polling is a future compatibility improvement. No persistent background micropho
 
 Physical test is still required: independently confirm microphone and Bluetooth routes on Samsung,
 test with a real misplaced earbud and both sides of a pair, then check icon/pin behavior.
+
+Local verification: standalone Java DSP harness passes clean/quiet/noisy chirp,
+lock expiry, constant-tone and noise rejection, and cadence/RSSI monotonicity checks.
+SDK 35 resource linking, Java compilation, D8 dexing, ZIP alignment and APK signing
+completed successfully; APK signature verified and manifest confirms min SDK 28,
+target 35, version 0.1.0, launchable MainActivity and custom adaptive icon.
+First CI attempt failed because the runner had no sdkmanager; workflow now downloads
+the required SDK zips and invokes the same self-contained build script.
+No physical device was attached, so Bluetooth/acoustic routing, real-world results,
+and launcher pinning remain unverified. Keep the delivered development signing key
+private and reuse it for future APK builds; CI APKs have different signing keys.

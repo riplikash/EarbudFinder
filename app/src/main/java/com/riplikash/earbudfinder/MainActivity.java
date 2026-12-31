@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
     private boolean scanning, radioOnly;
     private volatile int radioScore;
     private long lastHaptic;
+    private int trendScore=-1; private long trendAt; private String trend=""; private boolean trendAcoustic;
     private String selectedRadio, error="";
     private static final class Radio {String name;double rssi;long seen;Radio(String n,int r){name=n;rssi=r;seen=SystemClock.elapsedRealtime();}}
     @Override public void onCreate(Bundle b){
@@ -93,17 +94,26 @@ public class MainActivity extends Activity {
         if(p.isEmpty())startScan();else requestPermissions(p.toArray(new String[0]),11);
     }
     private void requestStart(){
-        if(outputPicker.getSelectedItemPosition()<=0){if(selectedRadio==null){error="Choose a connected earbud or Bluetooth scan target.";return;}radioOnly=true;error="";start.setText("STOP SEARCH");return;}
-        if(!granted(Manifest.permission.RECORD_AUDIO)){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},12);return;}
+        if(outputPicker.getSelectedItemPosition()<=0){
+            if(selectedRadio==null){error="Choose a connected earbud or Bluetooth scan target.";return;}
+            if(!scanning){requestScan();if(!scanning)return;}
+            radioOnly=true;error="";start.setText("STOP SEARCH");return;
+        }
+        ArrayList<String> permissions=new ArrayList<>();
+        if(!granted(Manifest.permission.RECORD_AUDIO))permissions.add(Manifest.permission.RECORD_AUDIO);
+        if(Build.VERSION.SDK_INT>=31){if(!granted(Manifest.permission.BLUETOOTH_SCAN))permissions.add(Manifest.permission.BLUETOOTH_SCAN);if(!granted(Manifest.permission.BLUETOOTH_CONNECT))permissions.add(Manifest.permission.BLUETOOTH_CONNECT);}
+        else if(!granted(Manifest.permission.ACCESS_FINE_LOCATION))permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        if(!permissions.isEmpty()){requestPermissions(permissions.toArray(new String[0]),12);return;}
         confirmStart();
     }
     private void confirmStart(){new AlertDialog.Builder(this).setTitle("Earbuds out of ears?").setMessage("The selected earbud will chirp repeatedly. Make sure it isn't being worn. Start quietly; increase the volume only if necessary.").setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->startAudio()).show();}
-    @Override public void onRequestPermissionsResult(int code,String[] p,int[] result){super.onRequestPermissionsResult(code,p,result);boolean ok=result.length>0;for(int v:result)ok&=v==PackageManager.PERMISSION_GRANTED;if(!ok){error="Permission denied. Enable it in Android Settings if you want this feature.";return;}if(code==11)startScan();if(code==12)confirmStart();}
+    @Override public void onRequestPermissionsResult(int code,String[] p,int[] result){super.onRequestPermissionsResult(code,p,result);boolean ok=result.length>0;for(int v:result)ok&=v==PackageManager.PERMISSION_GRANTED;if(code==12){if(granted(Manifest.permission.RECORD_AUDIO))confirmStart();else error="Microphone permission is required for acoustic search.";return;}if(!ok){error="Permission denied. Enable it in Android Settings if you want this feature.";return;}if(code==11)startScan();}
     private float amplitude(){return .035f+.365f*volume.getProgress()/100f;}
     private void startAudio(){
         int index=outputPicker.getSelectedItemPosition()-1;if(index<0||index>=outputs.size()){error="No connected Bluetooth output.";return;}
         AudioDeviceInfo out=outputs.get(index);String address=out.getAddress();if(radios.containsKey(address)){selectedRadio=address;int ri=radioKeys.indexOf(address);if(ri>=0)radioPicker.setSelection(ri+1);}
-        error="";session=new AcousticSession(this,out,()->radioScore,reason->ui.post(()->{error=reason;stopSearch();}));session.setSide(sidePicker.getSelectedItemPosition());session.setVolume(amplitude());session.start();start.setText("STOP SEARCH");outputPicker.setEnabled(false);
+        error="";if(!scanning&&((Build.VERSION.SDK_INT>=31&&granted(Manifest.permission.BLUETOOTH_SCAN)&&granted(Manifest.permission.BLUETOOTH_CONNECT))||(Build.VERSION.SDK_INT<31&&granted(Manifest.permission.ACCESS_FINE_LOCATION))))startScan();
+        session=new AcousticSession(this,out,()->radioScore,reason->ui.post(()->{error=reason;stopSearch();}));session.setSide(sidePicker.getSelectedItemPosition());session.setVolume(amplitude());session.start();start.setText("STOP SEARCH");outputPicker.setEnabled(false);
     }
     private void startScan(){
         try{
@@ -117,7 +127,7 @@ public class MainActivity extends Activity {
     private final ScanCallback callback=new ScanCallback(){
         @Override public void onScanResult(int type,ScanResult result){ui.post(()->{
             try{if(!scanning)return;String key=result.getDevice().getAddress();String name=result.getScanRecord()!=null?result.getScanRecord().getDeviceName():null;if(name==null)name=result.getDevice().getName();if(name==null)name="Unnamed device";
-                Radio old=radios.get(key);if(old==null){radios.put(key,new Radio(name,result.getRssi()));updateRadios();}else{old.rssi=.7*old.rssi+.3*result.getRssi();old.seen=SystemClock.elapsedRealtime();}
+                Radio old=radios.get(key);if(old==null&&radios.size()<100){radios.put(key,new Radio(name,result.getRssi()));updateRadios();}else if(old!=null){old.rssi=.7*old.rssi+.3*result.getRssi();old.seen=SystemClock.elapsedRealtime();}
                 int index=outputPicker.getSelectedItemPosition()-1;if(selectedRadio==null&&index>=0&&index<outputs.size()&&key.equals(outputs.get(index).getAddress()))radioPicker.setSelection(radioKeys.indexOf(key)+1);
             }catch(Exception ignored){}
         });}
@@ -129,7 +139,7 @@ public class MainActivity extends Activity {
         setSpinner(radioPicker,names);int i=radioKeys.indexOf(keep);if(i>=0)radioPicker.setSelection(i+1);
     }
     private void stopScan(){if(scanner!=null)try{scanner.stopScan(callback);}catch(Exception ignored){}scanning=false;scan.setText("Scan for nearby Bluetooth signals");radioScore=0;}
-    private void stopSearch(){AcousticSession s=session;session=null;if(s!=null)s.stop();radioOnly=false;start.setText("START SEARCH");outputPicker.setEnabled(true);}
+    private void stopSearch(){AcousticSession s=session;session=null;if(s!=null)s.stop();radioOnly=false;stopScan();start.setText("START SEARCH");outputPicker.setEnabled(true);}
     private final Runnable tick=new Runnable(){public void run(){
         long now=SystemClock.elapsedRealtime();Radio r=radios.get(selectedRadio);boolean radio=scanning&&r!=null&&now-r.seen<6000;
         radioScore=radio?Signal.radioScore(r.rssi):0;
@@ -138,7 +148,8 @@ public class MainActivity extends Activity {
         audioMeter.setProgress(acoustic);audioStatus.setText(lock?"Pattern detected · "+Math.round(s.level())+" dBFS":s!=null?"Listening · no pattern detected":"Not listening");
         boolean active=s!=null||radioOnly;boolean detected=lock||radio;int score=lock?acoustic:radioScore;
         headline.setText(active?(detected?(score>=80?"HOT":score>=45?"WARM":"COOL"):"SEARCHING"):"READY TO SEARCH");headline.setTextColor(detected?MINT:PALE);
-        detail.setText(!error.isEmpty()?error:active?(lock?"Acoustic lock · follow the chirps":"Radio guidance only until sound is detected."):"Choose a connected earbud or Bluetooth target.");
+        if(!active||!detected){trendScore=-1;trend="";}else if(trendScore<0||trendAcoustic!=lock){trendScore=score;trendAt=now;trendAcoustic=lock;trend="";}else if(now-trendAt>=1200){int delta=score-trendScore;trend=delta>3?" · getting warmer":delta<-3?" · getting colder":"";trendAt=now;trendScore=score;}
+        detail.setText(!error.isEmpty()?error:active?(lock?"Acoustic lock"+trend:radio?"Radio guidance"+trend:"No signal yet. Move slowly and listen."):"Choose a connected earbud or Bluetooth target.");
         if(active&&detected&&haptics.isChecked()&&now-lastHaptic>=Signal.interval(score)&&(s==null||s.canVibrate())){
             Vibrator vibrator=getSystemService(Vibrator.class);if(vibrator!=null&&vibrator.hasVibrator()){if(s!=null)s.blankForVibration();vibrator.vibrate(VibrationEffect.createOneShot(48,VibrationEffect.DEFAULT_AMPLITUDE));}lastHaptic=now;
         }
